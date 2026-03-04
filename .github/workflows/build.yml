@@ -1,0 +1,132 @@
+name: Build & Push
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  GO_VERSION: '1.26'
+
+jobs:
+  build-agent:
+    name: Build Agent Binaries
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            suffix: ''
+          - goos: windows
+            goarch: amd64
+            suffix: '.exe'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Build agent
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          go build -ldflags "-X main.version=${{ github.sha }}" \
+            -o syncthat-agent-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
+            ./cmd/agent
+
+      - name: Build admin CLI
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          go build -ldflags "-X main.version=${{ github.sha }}" \
+            -o syncthat-admin-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
+            ./cmd/admin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            syncthat-agent-*
+            syncthat-admin-*
+
+  build-agent-fips:
+    name: Build Agent (FIPS/BoringCrypto)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Build FIPS agent (Linux)
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          GOEXPERIMENT: boringcrypto
+        run: |
+          go build -tags highsec \
+            -ldflags "-X main.version=${{ github.sha }}-fips" \
+            -o syncthat-agent-linux-amd64-fips \
+            ./cmd/agent
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-fips
+          path: syncthat-agent-linux-amd64-fips
+
+  build-rendezvous:
+    name: Build Rendezvous Image
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Build rendezvous binary
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          go build -ldflags "-X main.version=${{ github.sha }}" \
+            -o syncthat-rendezvous \
+            ./cmd/rendezvous
+
+      - name: Build Docker image
+        run: |
+          docker build -t syncthat-rendezvous:${{ github.sha }} \
+            -f Dockerfile.rendezvous .
+
+      # TODO: Push to ACR when credentials are configured
+      # - name: Push to ACR
+      #   run: |
+      #     az acr login --name syncthatacr
+      #     docker tag syncthat-rendezvous:${{ github.sha }} syncthatacr.azurecr.io/syncthat-rendezvous:${{ github.sha }}
+      #     docker tag syncthat-rendezvous:${{ github.sha }} syncthatacr.azurecr.io/syncthat-rendezvous:latest
+      #     docker push syncthatacr.azurecr.io/syncthat-rendezvous:${{ github.sha }}
+      #     docker push syncthatacr.azurecr.io/syncthat-rendezvous:latest
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Vet
+        run: go vet ./...

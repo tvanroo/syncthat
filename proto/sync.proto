@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package syncthat;
+
+option go_package = "github.com/tvanroo/syncthat/proto";
+
+// SyncService is the gRPC service for block-level file transfers between agents.
+service SyncService {
+  // FetchBlocks streams requested blocks from this agent to the caller.
+  rpc FetchBlocks(FetchBlocksRequest) returns (stream BlockTransfer);
+
+  // ExchangeManifest exchanges block manifests to determine which blocks need syncing.
+  rpc ExchangeManifest(SyncManifest) returns (SyncManifest);
+
+  // PushBlocks streams blocks from the caller to this agent.
+  rpc PushBlocks(stream BlockTransfer) returns (PushBlocksResponse);
+}
+
+// BlockTransfer carries a single block of file data.
+message BlockTransfer {
+  string file_path = 1;
+  int64 file_size = 2;
+  int64 block_offset = 3;
+  int32 block_size = 4;
+  bytes data = 5;            // encrypted block data (AES-256-GCM)
+  string block_checksum = 6; // SHA-256 hex of plaintext block
+  string dataset_id = 7;
+}
+
+// SyncManifest describes all blocks of a file with their checksums.
+message SyncManifest {
+  string file_path = 1;
+  int64 file_size = 2;
+  string dataset_id = 3;
+  repeated BlockChecksum blocks = 4;
+}
+
+// BlockChecksum is a single block's metadata within a manifest.
+message BlockChecksum {
+  int64 offset = 1;
+  int32 size = 2;
+  string checksum = 3; // SHA-256 hex
+}
+
+// FetchBlocksRequest asks a peer for specific blocks of a file.
+message FetchBlocksRequest {
+  string file_path = 1;
+  string dataset_id = 2;
+  repeated int64 block_offsets = 3; // offsets of requested blocks
+  int32 block_size = 4;
+}
+
+// PushBlocksResponse acknowledges receipt of pushed blocks.
+message PushBlocksResponse {
+  int32 blocks_received = 1;
+  repeated string failed_checksums = 2; // checksums that failed verification
+}

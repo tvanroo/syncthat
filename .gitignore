@@ -1,0 +1,28 @@
+# Binaries (in repo root only)
+/syncthat-agent
+/syncthat-agent-*
+/syncthat-admin
+/syncthat-admin-*
+/syncthat-rendezvous
+*.exe
+
+# Output directories
+/output/
+/dist/
+
+# Go
+/vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# State and keys (never commit)
+*.enc
+*.key
+state.db
